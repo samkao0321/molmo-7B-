@@ -1,0 +1,85 @@
+!pip install einops torchvision
+from transformers import AutoModelForCausalLM, AutoProcessor, GenerationConfig
+from PIL import Image
+import requests
+import cv2
+from google.colab import files
+from google.colab.patches import cv2_imshow
+import textwrap
+
+# Load the processor
+processor = AutoProcessor.from_pretrained(
+    'allenai/Molmo-7B-D-0924',
+    trust_remote_code=True,
+    torch_dtype='auto',
+    device_map='auto'
+)
+
+# Load the model
+model = AutoModelForCausalLM.from_pretrained(
+    'allenai/Molmo-7B-D-0924',
+    trust_remote_code=True,
+    torch_dtype='auto',
+    device_map='auto'
+)
+
+# Function to process the image and generate text
+def process_frame(frame, user_prompt):
+    # Process the image and user-provided text
+    inputs = processor.process(
+        images=[frame],
+        text=user_prompt
+    )
+
+    # Move inputs to the model's device and generate batch
+    inputs = {k: v.to(model.device).unsqueeze(0) for k, v in inputs.items()}
+
+    # Generate model output
+    output = model.generate_from_batch(
+        inputs,
+        GenerationConfig(max_new_tokens=50, stop_strings="<|endoftext|>"),
+        tokenizer=processor.tokenizer
+    )
+
+    # Extract generated tokens and decode to text
+    generated_tokens = output[0, inputs['input_ids'].size(1):]
+    generated_text = processor.tokenizer.decode(generated_tokens, skip_special_tokens=True)
+
+    # Return the generated text
+    return generated_text
+
+# Main interaction loop
+uploaded = files.upload()
+
+# Get the uploaded image filename (assuming only one image is uploaded)
+for image_name in uploaded.keys():
+    # Read the image using OpenCV
+    image = cv2.imread(image_name)
+
+    # Check if the image was successfully read
+    if image is None:
+        print("Unable to read image file:", image_name)
+    else:
+        # Resize and display the image
+        resized_image = cv2.resize(image, (0, 0), fx=0.5, fy=0.5)
+        cv2_imshow(resized_image)
+
+        # Start an interactive loop for user prompts
+        while True:
+            # Get user prompt
+            user_prompt = input("Enter your prompt for the model (or type 'exit' to quit): ")
+
+            # Exit the loop if the user types 'exit'
+            if user_prompt.lower() == 'exit':
+                print("Exiting the interactive session.")
+                break
+
+            # Call process_frame function to analyze the image
+            generated_text = process_frame(image, user_prompt)
+
+            # Format the generated text using textwrap.fill
+            wrapped_text = textwrap.fill(generated_text, width=80)
+
+            # Print the formatted analysis result
+            print("Model's analysis and suggestions:")
+            print(wrapped_text)
